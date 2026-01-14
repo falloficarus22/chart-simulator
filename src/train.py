@@ -11,7 +11,7 @@ def train():
     lookback = 300
     horizon = 25
     batch_size = 64
-    epochs = 10
+    epochs = 20  # Increased for better convergence
     lr = 1e-4
     
     # Load all processed data
@@ -21,15 +21,14 @@ def train():
     # For initial training, we might want to sample or use a subset if data is too large
     dataset = CryptoDataset(dfs, lookback=lookback, horizon=horizon)
     
-    # Subsample for faster CPU training if needed (e.g., use 10% of data)
-    # Set to 1.0 for full data
-    subset_fraction = 0.1 
+    # Using more data for better patterns
+    subset_fraction = 0.5 
     if subset_fraction < 1.0:
         subset_size = int(len(dataset) * subset_fraction)
         print(f"Subsampling to {subset_size} samples ({subset_fraction*100}%)...")
         dataset, _ = random_split(dataset, [subset_size, len(dataset) - subset_size])
     
-    train_size = int(0.8 * len(dataset))
+    train_size = int(0.9 * len(dataset)) # More for training
     val_size = len(dataset) - train_size
     train_ds, val_ds = random_split(dataset, [train_size, val_size])
     
@@ -38,10 +37,13 @@ def train():
     
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     print(f"Using device: {device}")
+    print("NOTE: We are using window-relative normalization to fix price continuity.")
     
     model = get_model(input_dim=5, prediction_horizon=horizon, feature_count=5).to(device)
     optimizer = optim.Adam(model.parameters(), lr=lr)
     criterion = nn.MSELoss()
+    
+    best_val_loss = float('inf')
     
     for epoch in range(epochs):
         model.train()
@@ -65,14 +67,17 @@ def train():
                 output = model(X)
                 val_loss += criterion(output, y).item()
         
-        print(f"Epoch {epoch+1}/{epochs}, Train Loss: {train_loss/len(train_loader):.6f}, Val Loss: {val_loss/len(val_loader):.6f}")
+        avg_val_loss = val_loss/len(val_loader)
+        print(f"Epoch {epoch+1}/{epochs}, Train Loss: {train_loss/len(train_loader):.6f}, Val Loss: {avg_val_loss:.6f}")
         
-    # Save model - relative to project root
-    save_dir = "models" if os.path.exists("src") else "../models"
-    os.makedirs(save_dir, exist_ok=True)
-    save_path = os.path.join(save_dir, "transformer_v1.pth")
-    torch.save(model.state_dict(), save_path)
-    print(f"Training complete. Model saved to {save_path}")
+        # Save best model
+        if avg_val_loss < best_val_loss:
+            best_val_loss = avg_val_loss
+            save_dir = "models" if os.path.exists("src") else "../models"
+            os.makedirs(save_dir, exist_ok=True)
+            save_path = os.path.join(save_dir, "transformer_v1.pth")
+            torch.save(model.state_dict(), save_path)
+            print(f"--> Saved best model to {save_path}")
 
 if __name__ == "__main__":
     train()
